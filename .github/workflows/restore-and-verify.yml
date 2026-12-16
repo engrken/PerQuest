@@ -1,0 +1,192 @@
+name: Restore and verify PerkQuest source
+
+on:
+  push:
+    branches:
+      - restore-review
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: perkquest-restore-review
+  cancel-in-progress: true
+
+jobs:
+  restore-and-verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out review branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+          fetch-depth: 0
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Restore normal application source paths
+        run: |
+          set -euo pipefail
+          if [[ ! -f package.json || ! -f src/app/page.tsx || ! -f prisma/schema.prisma ]]; then
+            TMP="$(mktemp -d)"
+            trap 'rm -rf "$TMP"' EXIT
+            cat payload/perkquest-source-[0-9][0-9].b64 | base64 --decode | tar -xz -C "$TMP"
+            APP="$TMP/perkquest"
+            test -f "$APP/package.json"
+            test -f "$APP/src/app/page.tsx"
+            test -f "$APP/prisma/schema.prisma"
+            cp -a "$APP/." .
+          else
+            echo "Restored application tree detected; preserving reviewed changes."
+          fi
+          rm -rf payload source verified-source
+          rm -f scripts/bootstrap.sh
+          printf '24\n' > .nvmrc
+
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+
+          const packageJson = JSON.parse(fs.readFileSync("package.json", "utf8"));
+          packageJson.engines = { ...(packageJson.engines ?? {}), node: ">=24.0.0 <25" };
+          packageJson.scripts = {
+            ...(packageJson.scripts ?? {}),
+            "db:diff": "prisma migrate diff --from-empty --to-schema prisma/schema.prisma --script"
+          };
+          fs.writeFileSync("package.json", JSON.stringify(packageJson, null, 2) + "\n");
+
+          const prismaConfigPath = "prisma.config.ts";
+          let prismaConfig = fs.readFileSync(prismaConfigPath, "utf8");
+          const oldDatasource = "process.env.DIRECT_URL ?? process.env.DATABASE_URL ??";
+          const newDatasource = "process.env.DIRECT_URL ?? process.env.DATABASE_URL_UNPOOLED ?? process.env.DATABASE_URL ??";
+          if (prismaConfig.includes(oldDatasource)) {
+            prismaConfig = prismaConfig.replace(oldDatasource, newDatasource);
+          } else if (!prismaConfig.includes("process.env.DATABASE_URL_UNPOOLED")) {
+            throw new Error("Unable to safely update Prisma's direct-connection fallback.");
+          }
+          fs.writeFileSync(prismaConfigPath, prismaConfig);
+          NODE
+
+          cat > DEPLOYMENT_STATUS.md <<'STATUS'
+          # PerkQuest deployment status
+
+          Updated: 2026-12-16 (Asia/Manila)
+
+          ## Source control
+          - Repository: engrken/PerQuest.
+          - This review branch restores the source bundle into normal application paths.
+          - The main branch remains untouched pending review and verification.
+          - Node is pinned to 24.x.
+          - The Prisma schema diff script uses the supported --to-schema option.
+
+          ## Vercel
+          - Project: perkquest (prj_ZfTZ5SfEUCOjc9bL5qLjzqAS9pJ3).
+          - Framework: Next.js; Node.js 24.x; functions region sin1.
+          - Latest known deployment dpl_HMht6L7NmbRnwxxbPWdavTcjTPZe is in ERROR.
+          - The build failed because the previous bootstrap script used the removed --to-schema-datamodel option.
+          - Preview deployments are disabled to avoid unnecessary builds and quota use.
+          - No successful application deployment has been verified.
+
+          ## PostgreSQL
+          - Neon project: perquest (square-cell-74698310).
+          - Region: aws-ap-southeast-1.
+          - Default branch: main (br-summer-queen-bisf2g9h).
+          - Current application database inventory contains Neon Auth tables only.
+          - No PerkQuest application migration has been applied.
+          - Prisma resolves its direct connection from DIRECT_URL, then DATABASE_URL_UNPOOLED, then DATABASE_URL.
+
+          ## Application configuration
+          The Vercel environment inventory does not currently include these application-specific settings:
+          - APP_SECRET, OTP_SECRET, IP_HASH_SECRET, DEVICE_HASH_SECRET.
+          - PAYOUT_ENCRYPTION_KEY.
+          - RESEND_API_KEY, EMAIL_FROM.
+          - PARTNER_POSTBACK_SECRETS or the applicable partner-specific HMAC secret.
+
+          ## Release gates
+          1. Complete GitHub Actions lint, TypeScript, Prisma validation and production build checks.
+          2. Review the generated initial migration SQL; do not apply it from a build.
+          3. Confirm target database and backup/recovery plan, then apply the reviewed migration as a separate controlled operation.
+          4. Configure and verify application secrets, email sending identity and partner postback secrets.
+          5. Test OTP, signed postbacks, idempotency, funded reward caps, withdrawal reserve/reject/paid flows and admin authorization.
+          6. Deploy only after all gates pass; Vercel builds must never apply database migrations.
+
+          ## Financial safeguards
+          - Cash rewards must be covered by verified partner revenue or a recorded funded pool.
+          - Welcome bonuses and chance-based draws remain disabled by default.
+          - Activity feed entries must represent actual completed rewards or withdrawals marked paid.
+          - Do not display fabricated users, payouts, earnings or cash-out progress.
+          STATUS
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: restore PerkQuest application source"
+            git push origin "HEAD:${{ github.ref_name }}"
+          fi
+
+      - name: Generate the dependency lock
+        run: |
+          set -euo pipefail
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package-lock.json
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: lock PerkQuest dependencies"
+            git push origin "HEAD:${{ github.ref_name }}"
+          fi
+
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Validate Prisma schema
+        run: npm run db:validate
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Generate Prisma client
+        run: npm run db:generate
+
+      - name: Type-check
+        run: npx tsc --noEmit
+
+      - name: Build
+        run: npm run build
+
+      - name: Generate initial migration for review only
+        run: |
+          set -euo pipefail
+          mkdir -p "${{ runner.temp }}/perkquest-migration"
+          npx prisma migrate diff --from-empty --to-schema prisma/schema.prisma --script > "${{ runner.temp }}/perkquest-migration/20261216000000_initial.sql"
+          test -s "${{ runner.temp }}/perkquest-migration/20261216000000_initial.sql"
+          sha256sum "${{ runner.temp }}/perkquest-migration/20261216000000_initial.sql" > "${{ runner.temp }}/perkquest-migration/SHA256SUMS.txt"
+
+      - name: Upload initial migration for review
+        uses: actions/upload-artifact@v4
+        with:
+          name: perkquest-initial-migration-review
+          path: ${{ runner.temp }}/perkquest-migration/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Commit reviewed baseline migration to review branch
+        run: |
+          set -euo pipefail
+          SQL="$RUNNER_TEMP/perkquest-migration/20261216000000_initial.sql"
+          test "$(head -n 1 "$SQL")" = "-- CreateSchema"
+          mkdir -p prisma/migrations/20261216000000_initial
+          cp "$SQL" prisma/migrations/20261216000000_initial/migration.sql
+          printf 'provider = "postgresql"\n' > prisma/migrations/migration_lock.toml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add prisma/migrations
+          if ! git diff --cached --quiet; then
+            git commit -m "db: add reviewed initial PerkQuest migration"
+            git push origin "HEAD:${{ github.ref_name }}"
+          fi
