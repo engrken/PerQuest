@@ -13,6 +13,10 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   const { id } = await context.params;
   const task = await prisma.task.findFirst({ where: { id, isActive: true } });
   if (!task) return NextResponse.json({ error: "This task is unavailable." }, { status: 404 });
+  await prisma.taskCompletion.updateMany({
+    where: { userId: user.id, taskId: id, status: "REJECTED" },
+    data: { status: "STARTED", startedAt: new Date(), confirmedAt: null }
+  });
   const completed = await prisma.taskCompletion.findFirst({ where: { userId: user.id, taskId: id, status: "COMPLETED" } });
   if (completed) return NextResponse.json({ error: "This task has already been completed." }, { status: 409 });
   const existing = await prisma.taskCompletion.findFirst({ where: { userId: user.id, taskId: id, status: { in: ["STARTED", "PENDING"] } }, orderBy: { startedAt: "desc" } });
