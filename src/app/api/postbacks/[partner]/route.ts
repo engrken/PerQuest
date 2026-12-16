@@ -86,8 +86,8 @@ export async function POST(request: Request, context: { params: Promise<{ partne
     const code = typeof error === "object" && error !== null && "code" in error ? String((error as {code?:unknown}).code) : "";
     if (code === "P2002" || message.includes("P2002")) {
       const existing = await prisma.partnerPostback.findUnique({ where: { externalEventId: event.externalEventId } }).catch(() => null);
-      if (existing && existing.payloadHash === payloadHash) return NextResponse.json({ ok: true, duplicate: true });
-      return NextResponse.json({ error: "This external event ID was already used with a different payload." }, { status: 409 });
+      if (existing && existing.partnerKey === partner && existing.payloadHash === payloadHash) return NextResponse.json({ ok: true, duplicate: true });
+      return NextResponse.json({ error: "This external event ID was already used by a different partner or with a different payload." }, { status: 409 });
     }
     if (message === "COMPLETION_NOT_FOUND") return NextResponse.json({ error: "No matching pending task completion." }, { status: 404 });
     if (message === "PARTNER_MISMATCH") return NextResponse.json({ error: "This completion does not belong to the callback partner." }, { status: 403 });
