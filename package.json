@@ -3,10 +3,12 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=22.12.0 <27" },
+  "engines": {
+    "node": ">=24.0.0 <25"
+  },
   "scripts": {
     "dev": "next dev",
-    "build": "bash scripts/bootstrap.sh",
+    "build": "prisma generate && next build",
     "start": "next start",
     "lint": "eslint .",
     "db:generate": "prisma generate",
@@ -15,7 +17,7 @@
     "db:studio": "prisma studio",
     "admin:promote": "tsx scripts/promote-admin.ts",
     "db:validate": "prisma validate",
-    "db:diff": "prisma migrate diff --from-empty --to-schema-datamodel prisma/schema.prisma --script"
+    "db:diff": "prisma migrate diff --from-empty --to-schema prisma/schema.prisma --script"
   },
   "dependencies": {
     "@prisma/adapter-pg": "^7.0.0",
@@ -34,15 +36,15 @@
     "@types/node": "^24.0.0",
     "@types/pg": "^8.15.5",
     "@types/qrcode": "^1.5.5",
-    "@types/react": "^19.2.0",
-    "@types/react-dom": "^19.2.0",
     "dotenv": "^17.2.3",
     "eslint": "^9.39.0",
     "eslint-config-next": "16.5.1",
     "postcss": "^8.5.6",
     "prisma": "^7.0.0",
     "tsx": "^4.20.6",
-    "typescript": "^5.9.3"
+    "typescript": "^5.9.3",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0"
   },
   "packageManager": "npm@10.9.2"
 }

@@ -1,0 +1,317 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserRole {
+  USER
+  ADMIN
+}
+
+enum LedgerType {
+  SIGNUP_BONUS
+  PROFILE_SETUP
+  DAILY_CHECKIN
+  LUCKY_SPIN
+  TASK_REWARD
+  PROMOTIONAL_TOPUP
+  REFERRAL_BOUNTY
+  REVENUE_SHARE
+  WITHDRAWAL
+  WITHDRAWAL_REVERSAL
+  WEEKLY_LEADERBOARD_BONUS
+}
+
+enum LedgerStatus {
+  PENDING
+  COMPLETED
+  REJECTED
+}
+
+enum TaskKind {
+  REWARDED_VIDEO
+  CPA_OFFER
+  SPONSORED_VIEW
+}
+
+enum TaskCompletionStatus {
+  STARTED
+  PENDING
+  COMPLETED
+  REJECTED
+}
+
+enum WithdrawalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  PAID
+}
+
+enum PostbackStatus {
+  RECEIVED
+  PROCESSED
+  REJECTED
+}
+
+model User {
+  id                 String   @id @default(cuid())
+  email              String   @unique
+  displayName        String?
+  profileCompletedAt DateTime?
+  role               UserRole @default(USER)
+  verifiedAt         DateTime?
+  referralCode       String   @unique
+  referredById       String?
+  referredBy         User?    @relation("Referrals", fields: [referredById], references: [id], onDelete: SetNull)
+  referrals          User[]   @relation("Referrals")
+  balanceCents       BigInt   @default(0)
+  currentStreak      Int      @default(0)
+  lastCheckInDay     String?
+  deviceHash         String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+  sessions           Session[]
+  otpChallenges      OtpChallenge[]
+  ledgerEntries      LedgerEntry[]
+  revenueEvents      RevenueEvent[]
+  taskCompletions    TaskCompletion[]
+  withdrawals        WithdrawalRequest[]
+  checkIns           CheckInClaim[]
+  spins              SpinClaim[]
+  incomingReferrals  ReferralAttribution[] @relation("InvitedUser")
+  outgoingReferrals  ReferralAttribution[] @relation("InviterUser")
+  weeklyPrizes        WeeklyPrize[]
+  poolAllocations     PoolAllocation[]
+  @@index([referredById])
+  @@index([createdAt])
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  userId    String
+  tokenHash String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([userId, expiresAt])
+}
+
+model OtpChallenge {
+  id           String   @id @default(cuid())
+  userId       String
+  codeHash     String
+  ipHash       String
+  expiresAt    DateTime
+  consumedAt   DateTime?
+  attemptCount Int      @default(0)
+  createdAt    DateTime @default(now())
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([userId, createdAt])
+}
+
+model LedgerEntry {
+  id             String       @id @default(cuid())
+  userId         String
+  type           LedgerType
+  amountCents    BigInt
+  currency       String       @default("PHP")
+  idempotencyKey String       @unique
+  metadata       Json?
+  createdAt      DateTime     @default(now())
+  user           User         @relation(fields: [userId], references: [id], onDelete: Restrict)
+  statusEvents   LedgerStatusEvent[]
+  weeklyPrize    WeeklyPrize?
+  withdrawal     WithdrawalRequest?
+  @@index([userId, createdAt])
+  @@index([type, createdAt])
+}
+
+// Append-only status transitions keep financial entries immutable.
+model LedgerStatusEvent {
+  id        String       @id @default(cuid())
+  entryId   String
+  status    LedgerStatus
+  sequence  Int          @default(0)
+  note      String?
+  actorId   String?
+  createdAt DateTime     @default(now())
+  entry     LedgerEntry  @relation(fields: [entryId], references: [id], onDelete: Restrict)
+  @@unique([entryId, sequence])
+  @@index([entryId, sequence])
+}
+
+model Task {
+  id             String       @id @default(cuid())
+  title          String
+  description    String
+  kind           TaskKind
+  partnerKey     String
+  externalTaskId String?
+  destinationUrl String?
+  rewardCents    BigInt
+  currency       String       @default("PHP")
+  isActive       Boolean      @default(false)
+  requiresPostback Boolean     @default(true)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  completions    TaskCompletion[]
+  revenues       RevenueEvent[]
+  @@index([isActive, kind])
+}
+
+model TaskCompletion {
+  id           String                 @id @default(cuid())
+  userId       String
+  taskId       String
+  status       TaskCompletionStatus   @default(STARTED)
+  startedAt    DateTime               @default(now())
+  confirmedAt  DateTime?
+  user         User                   @relation(fields: [userId], references: [id], onDelete: Restrict)
+  task         Task                   @relation(fields: [taskId], references: [id], onDelete: Restrict)
+  revenue       RevenueEvent?
+  // A user can earn a given one-time task reward only once.
+  @@unique([userId, taskId])
+  @@index([userId, status])
+}
+
+model PartnerPostback {
+  id              String         @id @default(cuid())
+  partnerKey      String
+  externalEventId String         @unique
+  payloadHash     String
+  revenueEvent    RevenueEvent?
+  status          PostbackStatus @default(RECEIVED)
+  rejectionReason String?
+  receivedAt      DateTime       @default(now())
+  processedAt     DateTime?
+}
+
+model RevenueEvent {
+  id                 String          @id @default(cuid())
+  externalEventId    String          @unique
+  taskId             String
+  userId             String
+  taskCompletionId   String          @unique
+  grossRevenueCents  BigInt
+  netRevenueCents    BigInt
+  currency           String          @default("PHP")
+  recordedAt         DateTime        @default(now())
+  user               User            @relation(fields: [userId], references: [id], onDelete: Restrict)
+  task               Task            @relation(fields: [taskId], references: [id], onDelete: Restrict)
+  completion         TaskCompletion  @relation(fields: [taskCompletionId], references: [id], onDelete: Restrict)
+  postback           PartnerPostback @relation(fields: [externalEventId], references: [externalEventId], onDelete: Restrict)
+  @@index([recordedAt])
+  @@index([userId, recordedAt])
+}
+
+model ReferralAttribution {
+  id             String   @id @default(cuid())
+  inviterId      String
+  invitedUserId  String   @unique
+  qualifyingAt   DateTime?
+  bountyPaidAt   DateTime?
+  createdAt      DateTime @default(now())
+  inviter        User     @relation("InviterUser", fields: [inviterId], references: [id], onDelete: Restrict)
+  invitedUser    User     @relation("InvitedUser", fields: [invitedUserId], references: [id], onDelete: Restrict)
+  @@index([inviterId, createdAt])
+}
+
+model CheckInClaim {
+  id        String   @id @default(cuid())
+  userId    String
+  dayKey    String
+  streakDay Int
+  rewardCents BigInt @default(0)
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+  @@unique([userId, dayKey])
+}
+
+model DailyPromoPool {
+  id          String   @id @default(cuid())
+  dayKey      String   @unique
+  capCents    BigInt
+  spentCents  BigInt   @default(0)
+  createdAt   DateTime @default(now())
+}
+
+model RewardPool {
+  id              String   @id @default("global")
+  allocatedCents  BigInt   @default(0)
+  spentCents      BigInt   @default(0)
+  updatedAt       DateTime @updatedAt
+}
+
+model SpinClaim {
+  id          String   @id @default(cuid())
+  userId      String
+  dayKey      String
+  rewardCents BigInt
+  createdAt   DateTime @default(now())
+  user        User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+  @@unique([userId, dayKey])
+}
+
+model WithdrawalRequest {
+  id                  String           @id @default(cuid())
+  userId              String
+  amountCents         BigInt
+  method              String
+  recipientCiphertext String
+  status              WithdrawalStatus @default(PENDING)
+  ledgerEntryId       String           @unique
+  reviewedById        String?
+  reviewNote          String?
+  createdAt           DateTime         @default(now())
+  updatedAt           DateTime         @updatedAt
+  paidAt              DateTime?
+  user                User             @relation(fields: [userId], references: [id], onDelete: Restrict)
+  ledgerEntry         LedgerEntry      @relation(fields: [ledgerEntryId], references: [id], onDelete: Restrict)
+  @@index([status, createdAt])
+  @@index([userId, createdAt])
+}
+
+model RateLimitBucket {
+  key         String   @id
+  count       Int      @default(0)
+  windowStart DateTime
+  updatedAt   DateTime @updatedAt
+  @@index([updatedAt])
+}
+
+model AppConfig {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt
+}
+
+model WeeklyPrize {
+  id          String   @id @default(cuid())
+  weekKey     String
+  userId      String
+  rank        Int
+  amountCents BigInt
+  ledgerEntryId String? @unique
+  createdAt   DateTime @default(now())
+  user        User @relation(fields: [userId], references: [id], onDelete: Restrict)
+  ledgerEntry LedgerEntry? @relation(fields: [ledgerEntryId], references: [id], onDelete: Restrict)
+  @@unique([weekKey, userId])
+  @@index([weekKey, rank])
+}
+
+model PoolAllocation {
+  id           String   @id @default(cuid())
+  amountCents  BigInt
+  source       String
+  reference    String
+  allocatedById String
+  createdAt    DateTime @default(now())
+  allocatedBy User @relation(fields: [allocatedById], references: [id], onDelete: Restrict)
+  @@unique([source, reference])
+  @@index([createdAt])
+}
