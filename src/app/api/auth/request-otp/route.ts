@@ -15,6 +15,7 @@ export async function POST(request: Request) {
   try {
     if (!process.env.DATABASE_URL) return NextResponse.json({ error: "Database setup is not complete." }, { status: 503 });
     if (!authSecretsReady()) return NextResponse.json({ error: "Authentication security secrets are not configured." }, { status: 503 });
+    if (!process.env.RESEND_API_KEY || !process.env.EMAIL_FROM) return NextResponse.json({ error: "Email delivery is not configured." }, { status: 503 });
     const parsed = bodySchema.safeParse(await request.json());
     if (!parsed.success) return NextResponse.json({ error: "Enter a valid email address." }, { status: 422 });
     const email = parsed.data.email.toLowerCase().trim();
