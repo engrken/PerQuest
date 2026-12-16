@@ -1,13 +1,21 @@
 {
-  "name": "perkquest-deploy",
+  "name": "perkquest",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "engines": {
-    "node": ">=22.12.0 <27"
-  },
+  "engines": { "node": ">=22.12.0 <27" },
   "scripts": {
-    "build": "unzip -oq PerkQuest-source.zip && cp -a perkquest/. . && rm -rf perkquest && prisma generate && next build"
+    "dev": "next dev",
+    "build": "bash scripts/bootstrap.sh",
+    "start": "next start",
+    "lint": "eslint .",
+    "db:generate": "prisma generate",
+    "db:migrate": "prisma migrate deploy",
+    "db:migrate:dev": "prisma migrate dev --name init",
+    "db:studio": "prisma studio",
+    "admin:promote": "tsx scripts/promote-admin.ts",
+    "db:validate": "prisma validate",
+    "db:diff": "prisma migrate diff --from-empty --to-schema-datamodel prisma/schema.prisma --script"
   },
   "dependencies": {
     "@prisma/adapter-pg": "^7.0.0",
@@ -35,5 +43,6 @@
     "prisma": "^7.0.0",
     "tsx": "^4.20.6",
     "typescript": "^5.9.3"
-  }
+  },
+  "packageManager": "npm@10.9.2"
 }
