@@ -2,7 +2,7 @@ import { config as loadDotEnv } from "dotenv";
 import { defineConfig } from "prisma/config";
 
 // Prisma CLI does not automatically load Next.js's .env.local file.
-loadDotEnv({ path: [".env.local", ".env"] });
+loadDotEnv({ path: [".env.local", ".env"], quiet: true });
 
 export default defineConfig({
   schema: "prisma/schema.prisma",
