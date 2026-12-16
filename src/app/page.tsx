@@ -54,7 +54,6 @@ export default function HomePage() {
   const [payoutAccount,setPayoutAccount] = useState("");
   const [payoutBank,setPayoutBank] = useState("");
   const [payoutMethod,setPayoutMethod] = useState("GCASH");
-  const [profileName,setProfileName] = useState("");
 
   const load = useCallback(async () => {
     const [dash,taskResponse,refResponse,withdrawResponse,activityResponse] = await Promise.all([
@@ -70,7 +69,12 @@ export default function HomePage() {
     if (Array.isArray(withdrawResponse)) setWithdrawals(withdrawResponse);
     if (Array.isArray(activityResponse)) setActivity(activityResponse);
   },[]);
-  useEffect(()=>{ void load(); const timer=setInterval(()=>void load(),45000); return ()=>clearInterval(timer); },[load]);
+  useEffect(() => {
+    const refresh = () => { void load(); };
+    const initial = window.setTimeout(refresh, 0);
+    const timer = window.setInterval(refresh, 45000);
+    return () => { window.clearTimeout(initial); window.clearInterval(timer); };
+  }, [load]);
   useEffect(()=>{
     if (referrals?.url) QRCode.toDataURL(referrals.url,{width:220,margin:1,color:{dark:"#17251e",light:"#dff4d1"}}).then(setQr).catch(()=>setQr(""));
   },[referrals?.url]);
@@ -80,7 +84,6 @@ export default function HomePage() {
   },[]);
 
   const user = snapshot?.user;
-  useEffect(()=>{ setProfileName(user?.displayName ?? ""); },[user?.id,user?.displayName]);
   const config = snapshot?.config ?? {minimumWithdrawalCents:50000,minimumStreakDays:3,minimumCompletedTasks:1,currency:"PHP",promotionalDrawEnabled:false};
   const balanceCents = user?.balanceCents ?? 0;
   const threshold = config.minimumWithdrawalCents || 50000;
@@ -121,7 +124,10 @@ export default function HomePage() {
   };
   const saveProfile = async (event:FormEvent) => {
     event.preventDefault();
-    const data=await action("profile","/api/profile",{displayName:profileName});
+    const form = event.currentTarget as HTMLFormElement;
+    const formData = new FormData(form);
+    const displayName = String(formData.get("displayName") ?? "").trim();
+    const data=await action("profile","/api/profile",{displayName});
     if(data){ await refresh(data.rewardCents?`Profile saved. ${money(data.rewardCents)} funded profile reward added.`:"Profile saved. Your profile milestone is complete."); }
   };
   const submitWithdrawal = async (event:FormEvent) => {
@@ -134,7 +140,7 @@ export default function HomePage() {
   const copyReferral = async () => { if(!referrals?.url) return; await navigator.clipboard.writeText(referrals.url); setMessage("Invite link copied."); };
   const logout = async () => { await fetch("/api/auth/logout",{method:"POST"}); await refresh("You have signed out."); setTab("home"); };
 
-  const nav:[Tab,string,ReactNode][] = [["home","Home",<Home size={19}/>],["earn","Earn",<Zap size={19}/>],["invite","Invite",<Users size={19}/>],["wallet","Wallet",<Wallet size={19}/>],["profile","Profile",<UserRound size={19}/>]];
+  const nav:[Tab,string,ReactNode][] = [["home","Home",<Home key="nav-home" size={19}/>],["earn","Earn",<Zap key="nav-earn" size={19}/>],["invite","Invite",<Users key="nav-invite" size={19}/>],["wallet","Wallet",<Wallet key="nav-wallet" size={19}/>],["profile","Profile",<UserRound key="nav-profile" size={19}/>]];
 
   return <main className="relative mx-auto min-h-dvh max-w-[480px] overflow-hidden border-x border-white/[.035] bg-[#0d1713]/90 pb-28 shadow-[0_0_100px_rgba(0,0,0,.35)]">
     <header className="sticky top-0 z-30 flex items-center justify-between border-b border-white/[.05] bg-[#101b17]/90 px-5 py-4 backdrop-blur-xl">
@@ -147,7 +153,7 @@ export default function HomePage() {
     <div className="px-4 pt-5">
       <AnimatePresence mode="wait">
         {tab==="home" && <motion.section key="home" initial={{opacity:0,y:10}} animate={{opacity:1,y:0}} exit={{opacity:0,y:-8}} transition={{duration:.2}}>
-          <div className="mb-5 flex items-center justify-between"><div><div className="text-xs text-[#9ba99e]">{user?`Good to see you, ${user.displayName?.split(" ")[0]||"Quest member"}`:"Your next reward starts here"}</div><h1 className="mt-1 text-[26px] font-black tracking-[-.05em]">Let's make today <span className="text-[#c5f36b]">count.</span></h1></div><div className="grid h-11 w-11 place-items-center rounded-2xl border border-white/10 bg-white/[.04] text-[#c5f36b]"><Flame size={22}/></div></div>
+          <div className="mb-5 flex items-center justify-between"><div><div className="text-xs text-[#9ba99e]">{user?`Good to see you, ${user.displayName?.split(" ")[0]||"Quest member"}`:"Your next reward starts here"}</div><h1 className="mt-1 text-[26px] font-black tracking-[-.05em]">Let&apos;s make today <span className="text-[#c5f36b]">count.</span></h1></div><div className="grid h-11 w-11 place-items-center rounded-2xl border border-white/10 bg-white/[.04] text-[#c5f36b]"><Flame size={22}/></div></div>
           <section className="relative overflow-hidden rounded-[28px] border border-[#c5f36b]/20 bg-[radial-gradient(circle_at_85%_10%,rgba(197,243,107,.22),transparent_32%),linear-gradient(135deg,#293f32,#17261f_62%,#14201b)] p-5 shadow-[0_18px_50px_rgba(0,0,0,.22)]">
             <div className="absolute -right-10 -top-10 h-40 w-40 rounded-full border border-[#c5f36b]/10"/><div className="absolute -right-1 top-6 h-24 w-24 rounded-full border border-[#c5f36b]/10"/>
             <div className="relative"><div className="flex items-center justify-between"><span className="text-[10px] font-extrabold uppercase tracking-[.2em] text-[#c5f36b]">Your available rewards</span><span className="rounded-full border border-white/10 bg-black/10 px-2.5 py-1 text-[9px] text-[#b9c8bb]">PHP wallet</span></div><div className="mt-2 flex items-end gap-2"><motion.div key={balanceCents} initial={{y:6,opacity:.5}} animate={{y:0,opacity:1}} className="text-[37px] font-black leading-none tracking-[-.06em]">{money(balanceCents)}</motion.div><span className="pb-1 text-[10px] text-[#b9c8bb]">confirmed balance</span></div>
@@ -197,7 +203,7 @@ export default function HomePage() {
         </motion.section>}
 
         {tab==="profile" && <motion.section key="profile" initial={{opacity:0,y:10}} animate={{opacity:1,y:0}} exit={{opacity:0,y:-8}}><div className="mb-5"><div className="text-[10px] font-black uppercase tracking-[.2em] text-[#c5f36b]">Your account</div><h1 className="mt-1 text-[27px] font-black tracking-[-.05em]">Player profile.</h1></div>
-          <div className="panel rounded-[26px] p-5"><div className="flex items-center gap-4"><div className="grid h-14 w-14 place-items-center rounded-[20px] bg-[#c5f36b] text-[#18271d]"><UserRound size={26}/></div><div className="min-w-0 flex-1"><div className="truncate text-base font-black">{user?.displayName||user?.email||"Guest player"}</div><div className="mt-1 truncate text-[10px] text-[#9eaca1]">{user?.email??"Sign in to save your progress"}</div></div>{user?.verified&&<BadgeCheck className="text-[#c5f36b]" size={20}/>}</div><div className="mt-4 grid grid-cols-2 gap-2"><MiniStat label="Member since" value={user?"Active":"—"} icon={<Medal size={15}/>}/><MiniStat label="Referral code" value={user?.referralCode??"—"} icon={<Users size={15}/>}/></div>{user&&<form onSubmit={saveProfile} className="mt-4 rounded-2xl border border-white/10 bg-black/10 p-3"><label className="block text-[10px] font-bold text-[#a4b2a6]">Display name<input value={profileName} onChange={e=>setProfileName(e.target.value)} minLength={2} maxLength={60} required className="mt-1 w-full rounded-xl border border-white/10 bg-black/20 px-3 py-3 text-sm text-white" placeholder="Your name"/></label><button disabled={busy==="profile"||!user.verified} className="mt-3 w-full rounded-xl bg-[#c5f36b] py-3 text-xs font-black text-[#17251b]">{busy==="profile"?"Saving…":"Save profile"}</button><p className="mt-2 text-[9px] text-[#819086]">Complete your profile once. Any profile reward is paid only from the funded promotional pool.</p></form>}{!user?<button onClick={()=>setShowAuth(true)} className="mt-4 w-full rounded-xl bg-[#c5f36b] py-3 text-xs font-black text-[#17251b]">Sign in / Create account</button>:<button onClick={()=>void logout()} className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/[.04] py-3 text-xs font-bold text-[#e6eee4]"><LogOut size={15}/> Sign out</button>}</div>
+          <div className="panel rounded-[26px] p-5"><div className="flex items-center gap-4"><div className="grid h-14 w-14 place-items-center rounded-[20px] bg-[#c5f36b] text-[#18271d]"><UserRound size={26}/></div><div className="min-w-0 flex-1"><div className="truncate text-base font-black">{user?.displayName||user?.email||"Guest player"}</div><div className="mt-1 truncate text-[10px] text-[#9eaca1]">{user?.email??"Sign in to save your progress"}</div></div>{user?.verified&&<BadgeCheck className="text-[#c5f36b]" size={20}/>}</div><div className="mt-4 grid grid-cols-2 gap-2"><MiniStat label="Member since" value={user?"Active":"—"} icon={<Medal size={15}/>}/><MiniStat label="Referral code" value={user?.referralCode??"—"} icon={<Users size={15}/>}/></div>{user&&<form key={user.id} onSubmit={saveProfile} className="mt-4 rounded-2xl border border-white/10 bg-black/10 p-3"><label className="block text-[10px] font-bold text-[#a4b2a6]">Display name<input name="displayName" defaultValue={user.displayName ?? ""} minLength={2} maxLength={60} required className="mt-1 w-full rounded-xl border border-white/10 bg-black/20 px-3 py-3 text-sm text-white" placeholder="Your name"/></label><button disabled={busy==="profile"||!user.verified} className="mt-3 w-full rounded-xl bg-[#c5f36b] py-3 text-xs font-black text-[#17251b]">{busy==="profile"?"Saving…":"Save profile"}</button><p className="mt-2 text-[9px] text-[#819086]">Complete your profile once. Any profile reward is paid only from the funded promotional pool.</p></form>}{!user?<button onClick={()=>setShowAuth(true)} className="mt-4 w-full rounded-xl bg-[#c5f36b] py-3 text-xs font-black text-[#17251b]">Sign in / Create account</button>:<button onClick={()=>void logout()} className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/[.04] py-3 text-xs font-bold text-[#e6eee4]"><LogOut size={15}/> Sign out</button>}</div>
           <div className="panel mt-4 rounded-3xl p-4"><h3 className="text-sm font-extrabold">Account & trust</h3><div className="mt-3 space-y-3 text-[10px] text-[#a5b2a7]"><div className="flex items-center gap-2"><ShieldCheck size={15} className="text-[#c5f36b]"/> Email OTP verification</div><div className="flex items-center gap-2"><LockKeyhole size={15} className="text-[#c5f36b]"/> Encrypted payout details</div><div className="flex items-center gap-2"><BadgeCheck size={15} className="text-[#c5f36b]"/> Server-confirmed partner rewards</div></div></div>
           {user?.role==="ADMIN"&&<a href="/admin" className="mt-4 flex items-center justify-between rounded-2xl border border-[#c5f36b]/20 bg-[#c5f36b]/[.07] p-4 text-xs font-bold text-[#d9f7a7]">Open admin control panel <ArrowUpRight size={16}/></a>}
           <p className="mt-5 text-center text-[9px] text-[#6f8075]">PerkQuest Beta · Rewards are not guaranteed income.</p>
