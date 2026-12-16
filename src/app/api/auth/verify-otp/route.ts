@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { codeHash, clientIp, hmac, safeEqual, authSecretsReady } from "@/lib/security";
+import { codeHash, safeEqual, authSecretsReady } from "@/lib/security";
 import { issueSession, SESSION_COOKIE } from "@/lib/session";
 import { getConfig } from "@/lib/config";
 import { creditFromPool } from "@/lib/ledger";
