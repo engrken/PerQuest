@@ -11,7 +11,7 @@ permissions:
 
 concurrency:
   group: perkquest-restore-review
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   restore-and-verify:
@@ -32,15 +32,18 @@ jobs:
       - name: Restore normal application source paths
         run: |
           set -euo pipefail
-          TMP="$(mktemp -d)"
-          trap 'rm -rf "$TMP"' EXIT
-          cat payload/perkquest-source-[0-9][0-9].b64 | base64 --decode | tar -xz -C "$TMP"
-          APP="$TMP/perkquest"
-          test -f "$APP/package.json"
-          test -f "$APP/src/app/page.tsx"
-          test -f "$APP/prisma/schema.prisma"
-
-          cp -a "$APP/." .
+          if [[ ! -f package.json || ! -f src/app/page.tsx || ! -f prisma/schema.prisma ]]; then
+            TMP="$(mktemp -d)"
+            trap 'rm -rf "$TMP"' EXIT
+            cat payload/perkquest-source-[0-9][0-9].b64 | base64 --decode | tar -xz -C "$TMP"
+            APP="$TMP/perkquest"
+            test -f "$APP/package.json"
+            test -f "$APP/src/app/page.tsx"
+            test -f "$APP/prisma/schema.prisma"
+            cp -a "$APP/." .
+          else
+            echo "Restored application tree detected; preserving reviewed changes."
+          fi
           rm -rf payload source verified-source
           rm -f scripts/bootstrap.sh
           printf '24\n' > .nvmrc
@@ -121,8 +124,10 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
-          git commit -m "chore: restore PerkQuest application source"
-          git push origin "HEAD:${{ github.ref_name }}"
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: restore PerkQuest application source"
+            git push origin "HEAD:${{ github.ref_name }}"
+          fi
 
       - name: Generate the dependency lock
         run: |
